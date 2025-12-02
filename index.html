@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    
+    <!-- スマホ対応設定 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+
+    <title> 🎰 令和のジャンケンマン 🎰 </title>
+
+    <link
+        href="https://fonts.googleapis.com/css2?family=Kosugi&family=Black+Ops+One&family=Creepster&family=Bangers&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="index.css">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+</head>
+
+<body>
+    <!-- 
+    ==============================================
+    📱 ゲーム画面全体（スロットマシン風の見た目）
+    ==============================================
+    -->
+    <div class="game-wrapper">
+
+        <div class="bolt-bottom-left"></div> <!-- 左下のボルト -->
+        <div class="bolt-bottom-right"></div> <!-- 右下のボルト -->
+
+        <h1 class="game-title">令和のジャンケンゲーム・アイコでポン</h1>
+
+        <div class="main-content">
+
+            <div class="content-decoration-top"></div>
+
+            <!-- 📜 結果を見せる画面（絵巻物イメージ・最初は隠す） -->
+            <div id="scrollArea" class="scroll-area">
+                <div class="scroll-inner">
+                    <p id="scrollText">スタートボタンを押してジャンケン開始！</p>
+                </div>
+            </div>
+
+           <div class="result-icons">
+
+                <!-- 負けた回数 -->
+                <div class="result-icon-container">
+                    <div class="result-icon" id="iconLose">まけ</div>
+                    <div class="counter-overlay">
+                        <div class="counter-value" id="loseCount">0</div>
+                    </div>
+                </div>
+
+                <!-- あいこの回数 -->
+                <div class="result-icon-container">
+                    <div class="result-icon" id="iconDraw">あいこ</div>
+                    <div class="counter-overlay">
+                        <div class="counter-value" id="drawCount">0</div>
+                    </div>
+                </div>
+
+                <!-- 勝った回数 -->
+                <div class="result-icon-container">
+                    <div class="result-icon" id="iconWin">かち</div>
+                    <div class="counter-overlay">
+                        <div class="counter-value" id="winCount">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- コンピューターが出す手（クルクル） -->
+            <div class="slot-area">
+                <div id="slotCircle" class="slot-circle">
+                    <img id="slotImage" src="" alt="？"
+                        style="width: 113%; height: 113%; object-fit: contain; display: none; transform: scale(1.13) translateY(0.2mm);">
+                    <span id="slotText">？</span>
+                </div>
+            </div>
+
+            <!-- 遊び方の説明 -->
+            <div class="key-hint">
+                <p>G = ぐー　/　C = ちょき　/　P = ぱー</p>
+            </div>
+
+            <!-- ゲームセンター風ジャンケンボタン -->
+            <div class="janken-buttons">
+                <button id="gooButton" class="janken-btn">✊</button>
+                <button id="chokiButton" class="janken-btn">✌️</button>
+                <button id="paButton" class="janken-btn">✋</button>
+            </div>
+
+            <!-- ゲームスタートボタン -->
+            <button id="startButton" class="btn-start">スタート</button>
+
+            <!-- プレイヤーへの説明メッセージ -->
+            <div id="messageArea" class="message-area">
+                <p>スタートを押してから、G ぐー または C ちょき または P パーのどれかを押してね！</p>
+            </div>
+
+            <!-- 下の飾りライン -->
+            <div class="content-decoration-bottom"></div>
+        </div>
+    </div>
+
+    <!-- 効果音ファイル　 -->
+    <audio id="soundStart" src="sound/Junkenpon.mp3"></audio> <!-- ジャンケンの音 -->
+    <audio id="soundWin" src="sound/kachi.mp3"></audio> <!-- 勝った時の音 -->
+    <audio id="soundLose" src="sound/make.mp3"></audio> <!-- 負けた時の音 -->
+    <audio id="soundDraw" src="sound/aiko.mp3"></audio> <!-- あいこの時の音 -->
+
+    <script>
+
+        // ぐー・ちょき・ぱーの一覧
+        const hands = ["グー", "チョキ", "パー"];
+        const handImages = ["pic/goo.png", "pic/choki.png", "pic/pa-.png"];
+
+        let slotTimer = null;      // スロット用タイマー
+        let currentHandIndex = 0;  // 今スロットに出ている手
+        let isSpinning = false;    // スロットが回っているかどうか
+
+        let winCount = 0;          // 勝ち数
+        let loseCount = 0;         // 負け数
+        let drawCount = 0;         // あいこ数（1回で質問タイム）
+
+        // お互いをもっと知ろう質問タイム用の質問（ユーザー入力）
+        let punishmentQuestions = [
+            "人生で、いちばん恥ずかしかった出来事は？",
+            "プログラマーデビュー、今の本音は？",
+            "クラスメンバー全員が揃った時、何したい？"
+        ];
+
+        $(function () {
+            const $slotCircle = $("#slotCircle");
+            const $slotImage = $("#slotImage");
+            const $slotText = $("#slotText");
+            const $message = $("#messageArea");
+            const $scrollArea = $("#scrollArea");
+            const $scrollText = $("#scrollText");
+
+            const $iconLose = $("#iconLose");
+            const $iconDraw = $("#iconDraw");
+            const $iconWin = $("#iconWin");
+
+            const $soundStart = $("#soundStart")[0];
+            const $soundWin = $("#soundWin")[0];
+            const $soundLose = $("#soundLose")[0];
+            const $soundDraw = $("#soundDraw")[0];
+
+            // 初期状態: 画像を隠してテキストを表示
+            $slotImage.hide();
+            $slotText.show();
+
+            // ページ読み込み時に質問入力ポップアップを表示
+            showQuestionInputPopup();
+
+            // スタートボタンをクリックしたとき
+            $("#startButton").on("click", function () {
+                startRound();
+            });
+
+            // キーボードが押されたとき
+            $(document).on("keydown", function (e) {
+                // スロットが回っていなければ何もしない
+                if (!isSpinning) return;
+
+                let playerHand = null;
+
+                // 押されたキー（小文字にそろえる）
+                const key = e.key.toLowerCase();
+
+                if (key === "g") {
+                    playerHand = "グー";
+                } else if (key === "c") {
+                    playerHand = "チョキ";
+                } else if (key === "p") {
+                    playerHand = "パー";
+                }
+
+                // 他のキーなら何もしない
+                if (!playerHand) return;
+
+                // 1回だけ判定したいので、ここでスロットを止める
+                stopSlot();
+
+                const cpuHand = hands[currentHandIndex];
+                judge(playerHand, cpuHand);
+            });
+
+            // ジャンケンボタンがクリックされたとき
+            $("#gooButton").on("click", function () {
+                if (!isSpinning) return;
+                stopSlot();
+                const cpuHand = hands[currentHandIndex];
+                judge("グー", cpuHand);
+            });
+
+            $("#chokiButton").on("click", function () {
+                if (!isSpinning) return;
+                stopSlot();
+                const cpuHand = hands[currentHandIndex];
+                judge("チョキ", cpuHand);
+            });
+
+            $("#paButton").on("click", function () {
+                if (!isSpinning) return;
+                stopSlot();
+                const cpuHand = hands[currentHandIndex];
+                judge("パー", cpuHand);
+            });
+
+            // 1ラウンドを始める処理
+            function startRound() {
+                // スタート音を再生
+                playSound($soundStart);
+
+                // ジャンケンボタンの光る効果をリセット
+                $(".janken-btn").removeClass("goo-glow choki-glow pa-glow");
+
+                // 質問タイムと特殊スタイルを確実にリセット
+                $scrollText.html("スタートボタンを押してジャンケン開始！");
+                $(".scroll-inner").removeClass("punishment win-celebration draw-again");
+
+                // 絵巻物を表示（初回だけスライド風でもOK）
+                $scrollArea.slideDown(300);
+
+                // アイコンの光りをリセット
+                clearResultIcons();
+
+                $message.html("スロットが回り始めたよ!<br>【G=ぐー C=ちょき P=ぱー】のどれかを押してね！");
+                // 画像を隠してテキストを表示
+                $slotImage.hide();
+                $slotText.text("…").show();
+                // 「？」表示時はjanken-textクラスを削除
+                $slotCircle.removeClass("janken-text");
+
+                // スロットスタート
+                startSlot();
+            }
+
+            // スロットを回す
+            function startSlot() {
+                if (isSpinning) return; // 連打防止
+
+                isSpinning = true;
+
+                slotTimer = setInterval(function () {
+                    currentHandIndex = (currentHandIndex + 1) % hands.length;
+                    // 画像を表示
+                    $slotImage.attr("src", handImages[currentHandIndex]);
+                    $slotImage.attr("alt", hands[currentHandIndex]);
+
+                    // 各画像の個別調整
+                    if (hands[currentHandIndex] === "パー") {
+                        // パーの画像：0.1mm下げて、0.8mm縮小
+                        $slotImage.css("transform", "scale(1.09) translateY(0.3mm)");
+                    } else if (hands[currentHandIndex] === "チョキ") {
+                        // チョキの画像：0.2mm下げて、0.6mm縮小
+                        $slotImage.css("transform", "scale(1.07) translateY(0.4mm)");
+                    } else {
+                        // グーの画像：0.3mm下げる（0.4mm + 0.1mm = 0.5mm）
+                        $slotImage.css("transform", "scale(1.13) translateY(0.5mm)");
+                    }
+
+                    $slotImage.show();
+                    $slotText.hide();
+                    $slotCircle.addClass("janken-text");
+                }, 100);  // 0.1秒ごとに手を変える
+            }
+
+            // スロットを止める
+            function stopSlot() {
+                clearInterval(slotTimer);
+                slotTimer = null;
+                isSpinning = false;
+                // グー・チョキ・パー表示時のクラスを維持
+                $slotCircle.addClass("janken-text");
+            }
+
+            // プレイヤーの選択したボタンを光らせる
+            function highlightPlayerChoice(playerHand) {
+                // 全てのボタンから光る効果を削除
+                $(".janken-btn").removeClass("goo-glow choki-glow pa-glow");
+
+                // 選択した手に応じてボタンを光らせる（次のジャンケンまで維持）
+                if (playerHand === "グー") {
+                    $("#gooButton").addClass("goo-glow");
+                } else if (playerHand === "チョキ") {
+                    $("#chokiButton").addClass("choki-glow");
+                } else if (playerHand === "パー") {
+                    $("#paButton").addClass("pa-glow");
+                }
+            }
+
+            // 勝敗判定
+            function judge(player, cpu) {
+                // プレイヤーの選択に応じてボタンを光らせる
+                highlightPlayerChoice(player);
+
+                let result = "";
+
+                if (player === cpu) {
+                    result = "draw"; // あいこ
+                } else if (
+                    (player === "グー" && cpu === "チョキ") ||
+                    (player === "チョキ" && cpu === "パー") ||
+                    (player === "パー" && cpu === "グー")
+                ) {
+                    result = "win"; // 勝ち
+                } else {
+                    result = "lose"; // 負け
+                }
+
+                // 結果表示
+                showResult(result, player, cpu);
+            }
+
+            // 結果の表示とカウント・音声
+            function showResult(result, player, cpu) {
+                clearResultIcons();
+
+                if (result === "win") {
+                    winCount++;
+                    $("#winCount").text(winCount);
+                    $iconWin.addClass("active");
+                    $message.text("あなた：" + player + "　コンピューター：" + cpu + "　⇒　あなたの勝ち！");
+                    playSound($soundWin);
+
+                    // 絵巻物が開いていることを確実にしてから勝利メッセージを表示
+                    $scrollArea.slideDown(300, function () {
+                        // 勝利メッセージを絵巻物に表示
+                        $scrollText.html("🎉 YAPPI-!! 🎉");
+                        $(".scroll-inner").addClass("win-celebration");
+                    });
+
+                    // 勝利時の虹色枠アニメーション
+                    $(".game-wrapper").addClass("win-rainbow");
+
+                    // 2秒後に絵巻物を閉じる
+                    setTimeout(() => {
+                        $(".game-wrapper").removeClass("win-rainbow");
+                        $(".scroll-inner").removeClass("win-celebration");
+                        $scrollArea.slideUp(500);
+                    }, 2000); // 2秒後に絵巻物を閉じる
+
+                } else if (result === "lose") {
+                    loseCount++;
+                    $("#loseCount").text(loseCount);
+                    $iconLose.addClass("active");
+                    $message.text("あなた：" + player + "　コンピューター：" + cpu + "　⇒　あなたの負け…");
+                    playSound($soundLose);
+
+                    // 絵巻物が開いていることを確実にしてからONE MORE TIMEメッセージを表示
+                    $scrollArea.slideDown(300, function () {
+                        // 負けた時にONE MORE TIMEメッセージを絵巻物に表示
+                        $scrollText.html("⚡ ONE MORE TIME!! ⚡");
+                        $(".scroll-inner").addClass("draw-again");
+                    });
+
+                    // 2秒後に絵巻物を閉じる
+                    setTimeout(() => {
+                        $(".scroll-inner").removeClass("draw-again");
+                        $scrollArea.slideUp(500);
+                    }, 2000);
+
+                } else {
+                    drawCount++;
+                    $("#drawCount").text(drawCount);
+                    $iconDraw.addClass("active");
+                    $message.text("あなた：" + player + "　コンピューター：" + cpu + "　⇒　あいこ！");
+                    playSound($soundDraw);
+
+                    // 絵巻物が開いていることを確実にしてから質問タイムを表示
+                    $scrollArea.slideDown(300, function () {
+                        // 【重要】質問タイムはあいこの時に表示される
+                        setTimeout(() => {
+                            showPunishmentQuestion(); // あいこの時に質問タイムを表示
+                            // 質問タイムは次にスタートボタンを押すまで表示し続ける
+                        }, 1000); // 1秒後に質問タイム表示
+                    });
+                }
+            }
+
+            // アイコンの光りを消す
+            function clearResultIcons() {
+                $iconLose.removeClass("active");
+                $iconDraw.removeClass("active");
+                $iconWin.removeClass("active");
+            }
+
+            // 音を鳴らす（毎回先頭に巻き戻してから再生）
+            function playSound(audioElement) {
+                if (!audioElement) return;
+                audioElement.currentTime = 0;
+                audioElement.play().catch(function () {
+                    // ブラウザの自動再生制限でエラーになることがあるので、何もしない
+                });
+            }
+
+            // 質問入力ポップアップを表示
+            function showQuestionInputPopup() {
+                // ポップアップのHTMLを作成
+                const popupHTML = `
+                    <div id="questionPopup" style="
+                        position: fixed;
+                        top: 0;
+                        left: 0;
+                        width: 100%;
+                        height: 100%;
+                        background: rgba(0, 0, 0, 0.8);
+                        z-index: 10000;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        font-family: 'Kosugi', sans-serif;
+                    ">
+                        <div style="
+                            background: 
+                                url('./pic/bg_board.jpg') center center / cover,
+                                linear-gradient(145deg, #D2B48C, #CD853F, #DEB887);
+                            padding: 30px;
+                            border-radius: 15px;
+                            box-shadow: 
+                                0 0 0 3px #654321,
+                                0 0 0 6px #A0522D,
+                                inset 0 0 30px rgba(139, 69, 19, 0.2),
+                                0 12px 30px rgba(139, 69, 19, 0.4);
+                            max-width: 500px;
+                            width: 90%;
+                            text-align: center;
+                            border: 8px solid #8B4513;
+                        ">
+                            <h2 style="
+                                color: #FFF8DC;
+                                margin-bottom: 15px;
+                                text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
+                                font-size: 1.5em;
+                            ">☕ チームに聞きたい質問は？ ☕</h2>
+                            
+                            <div style="
+                                background: rgba(255, 248, 220, 0.85);
+                                border: 2px solid #DEB887;
+                                border-radius: 10px;
+                                padding: 15px;
+                                margin-bottom: 20px;
+                                text-align: left;
+                            ">
+                                <h3 style="
+                                    color: #8B4513;
+                                    margin: 0 0 10px 0;
+                                    text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7);
+                                    font-size: 1.1em;
+                                    text-align: center;
+                                ">🎯 ルール 🎯</h3>
+                                <ul style="
+                                    color: #8B4513;
+                                    margin: 0;
+                                    padding-left: 20px;
+                                    text-shadow: 1px 1px 2px rgba(255, 255, 255, 0.8);
+                                    line-height: 1.6;
+                                ">
+                                    <li style="margin-bottom: 8px;">
+                                        <strong>10分間のチームワーク</strong><br>
+                                        チームみんなが自分のPCでじゃんけんをしよう
+                                    </li>
+                                    <li style="margin-bottom: 8px;">
+                                        <strong>あいこで質問タイム</strong><br>
+                                        引き分けた時にランダムで質問が表示される
+                                    </li>
+                                    <li style="margin-bottom: 0;">
+                                        <strong>互いの違いを楽しもう</strong><br>
+                                        勝敗よりもあいこの数で勝負！
+                                    </li>
+                                </ul>
+                            </div>
+                            
+                            <p style="
+                                color: #FFF8DC;
+                                margin-bottom: 20px;
+                                text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+                            ">聞きたい質問３つ！あいこで表示されるよ♪</p>
+                            
+                            <div style="margin-bottom: 15px;">
+                                <label style="
+                                    display: block;
+                                    color: #FFF8DC;
+                                    margin-bottom: 5px;
+                                    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+                                    font-weight: bold;
+                                ">質問1:</label>
+                                <input type="text" id="question1" style="
+                                    width: 100%;
+                                    padding: 10px;
+                                    border: 2px solid #654321;
+                                    border-radius: 8px;
+                                    font-size: 14px;
+                                    font-family: 'Kosugi', sans-serif;
+                                    background: #FFF8DC;
+                                    color: #654321;
+                                " placeholder="例：好きな食べ物は何ですか？" maxlength="50">
+                            </div>
+                            
+                            <div style="margin-bottom: 15px;">
+                                <label style="
+                                    display: block;
+                                    color: #FFF8DC;
+                                    margin-bottom: 5px;
+                                    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+                                    font-weight: bold;
+                                ">質問2:</label>
+                                <input type="text" id="question2" style="
+                                    width: 100%;
+                                    padding: 10px;
+                                    border: 2px solid #654321;
+                                    border-radius: 8px;
+                                    font-size: 14px;
+                                    font-family: 'Kosugi', sans-serif;
+                                    background: #FFF8DC;
+                                    color: #654321;
+                                " placeholder="例：最近ハマっていることは？" maxlength="50">
+                            </div>
+                            
+                            <div style="margin-bottom: 25px;">
+                                <label style="
+                                    display: block;
+                                    color: #FFF8DC;
+                                    margin-bottom: 5px;
+                                    text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+                                    font-weight: bold;
+                                ">質問3:</label>
+                                <input type="text" id="question3" style="
+                                    width: 100%;
+                                    padding: 10px;
+                                    border: 2px solid #654321;
+                                    border-radius: 8px;
+                                    font-size: 14px;
+                                    font-family: 'Kosugi', sans-serif;
+                                    background: #FFF8DC;
+                                    color: #654321;
+                                " placeholder="例：将来の夢や目標は？" maxlength="50">
+                            </div>
+                            
+                            <button id="saveQuestions" style="
+                                background: linear-gradient(135deg, #F5DEB3, #FFEAA7);
+                                color: #8B4513;
+                                border: 2px solid #DEB887;
+                                padding: 15px 30px;
+                                border-radius: 25px;
+                                font-size: 16px;
+                                font-weight: bold;
+                                cursor: pointer;
+                                box-shadow: 0 4px 15px rgba(245, 222, 179, 0.4);
+                                transition: all 0.3s ease;
+                                font-family: 'Kosugi', sans-serif;
+                                text-shadow: 1px 1px 2px rgba(255, 255, 255, 0.8);
+                            " onmouseover="this.style.transform='scale(1.05)'" 
+                               onmouseout="this.style.transform='scale(1)'">
+                                🎯 質問を保存してゲーム開始！
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                // ポップアップをページに追加
+                $('body').append(popupHTML);
+
+                // デフォルト値を設定
+                $('#question1').val(punishmentQuestions[0]);
+                $('#question2').val(punishmentQuestions[1]);
+                $('#question3').val(punishmentQuestions[2]);
+
+                // 保存ボタンのクリックイベント
+                $('#saveQuestions').on('click', function () {
+                    const q1 = $('#question1').val().trim();
+                    const q2 = $('#question2').val().trim();
+                    const q3 = $('#question3').val().trim();
+
+                    // 空の質問があるかチェック
+                    if (!q1 || !q2 || !q3) {
+                        alert('すべての質問を入力してください！');
+                        return;
+                    }
+
+                    // 質問を配列に保存
+                    punishmentQuestions = [q1, q2, q3];
+
+                    // ポップアップを閉じる
+                    $('#questionPopup').fadeOut(500, function () {
+                        $(this).remove();
+                    });
+
+                    // ゲーム開始可能メッセージ
+                    $message.html(`
+                        <div style="font-size: 1.3em; margin-bottom: 8px; color: #8B4513; font-weight: bold;">
+                            ✨ 質問設定完了！ ✨
+                        </div>
+                        <div style="font-size: 1.1em; margin-bottom: 8px; color: #8B4513;">
+                            勝ち負けだけじゃなく、あいこでお互いを知ろう♪
+                        </div>
+                        <div style="font-size: 1.0em; color: #A0522D;">
+                            スタートボタンを押してゲーム開始！
+                        </div>
+                    `);
+                });
+
+                // Enterキーで次の入力欄に移動、最後でボタンクリック
+                $('#question1').on('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        $('#question2').focus();
+                    }
+                });
+
+                $('#question2').on('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        $('#question3').focus();
+                    }
+                });
+
+                $('#question3').on('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        $('#saveQuestions').click();
+                    }
+                });
+
+                // 最初の入力欄にフォーカス
+                setTimeout(() => {
+                    $('#question1').focus();
+                }, 100);
+            }
+
+            // お互いをもっと知ろう質問タイムを絵巻物に表示
+            function showPunishmentQuestion() {
+                const index = Math.floor(Math.random() * punishmentQuestions.length);
+                const question = punishmentQuestions[index];
+
+                // 11文字ごとに改行を追加する関数
+                function addLineBreaks(text, maxLength = 11) {
+                    let result = '';
+                    for (let i = 0; i < text.length; i += maxLength) {
+                        if (i > 0) result += '<br>';
+                        result += text.substring(i, i + maxLength);
+                    }
+                    return result;
+                }
+
+                // 質問文を11文字ごとに改行
+                const formattedQuestion = addLineBreaks(question, 11);
+                $scrollText.html("【互いに質問タイム】<br>" + formattedQuestion);
+
+                // 絵巻物を鮮やかなスタイルに変更（次のスタートまで継続）
+                $(".scroll-inner").addClass("punishment");
+            }
+        });
+    </script>
+</body>
+
+</html>
